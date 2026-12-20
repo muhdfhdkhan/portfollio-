@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D Hardware Stack</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; background: transparent; }
+  canvas:active { cursor: grabbing; }
+</style>
+</head>
+<body>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function () {
+  // ---------- Settings you can tweak ----------
+  const ROTATE_SPEED = 0.45;   // revolve speed (radians/sec). Negative = reverse
+  const FAN_SPEED    = 9;      // fan spin speed
+  const FLOAT_AMOUNT = 0.04;   // gentle up/down float of each layer
+
+  // ---------- Renderer (transparent) ----------
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  renderer.setClearColor(0x000000, 0);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.15;
+  document.body.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+
+  // ---------- Lights ----------
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8aa0b8, 0.9));
+  const key = new THREE.DirectionalLight(0xffffff, 1.5); key.position.set(5, 9, 6); scene.add(key);
+  const fill = new THREE.DirectionalLight(0xbcd6ff, 0.7); fill.position.set(-6, 3, -4); scene.add(fill);
+  const rim = new THREE.DirectionalLight(0x7fe3ff, 0.6); rim.position.set(0, -4, 6); scene.add(rim);
+
+  // ---------- Helpers ----------
+  function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+  const rand = mulberry32(11);
+
+  const M = {
+    pcb:    new THREE.MeshStandardMaterial({ color: 0x1f7a45, roughness: 0.55, metalness: 0.15 }),
+    pcb2:   new THREE.MeshStandardMaterial({ color: 0x25905a, roughness: 0.55, metalness: 0.15 }),
+    gold:   new THREE.MeshStandardMaterial({ color: 0xd4af55, roughness: 0.35, metalness: 0.7 }),
+    silver: new THREE.MeshStandardMaterial({ color: 0xd9dee5, roughness: 0.3,  metalness: 0.75 }),
+    steel:  new THREE.MeshStandardMaterial({ color: 0x9aa4b0, roughness: 0.35, metalness: 0.8 }),
+    dark:   new THREE.MeshStandardMaterial({ color: 0x15191e, roughness: 0.5,  metalness: 0.3 }),
+    black:  new THREE.MeshStandardMaterial({ color: 0x0c0e11, roughness: 0.6,  metalness: 0.2 }),
+    gray:   new THREE.MeshStandardMaterial({ color: 0x8b95a1, roughness: 0.45, metalness: 0.55 }),
+    blade:  new THREE.MeshStandardMaterial({ color: 0x6f7885, roughness: 0.4,  metalness: 0.5, side: THREE.DoubleSide }),
+    copper: new THREE.MeshStandardMaterial({ color: 0xd2763a, roughness: 0.3,  metalness: 0.85 }),
+    blue:   new THREE.MeshStandardMaterial({ color: 0x2f7df0, roughness: 0.35, metalness: 0.4 }),
+    cap1:   new THREE.MeshStandardMaterial({ color: 0xe6ebf1, roughness: 0.35, metalness: 0.5 }),
+    cap2:   new THREE.MeshStandardMaterial({ color: 0xa7bbd0, roughness: 0.35, metalness: 0.5 }),
+    glow:   new THREE.MeshBasicMaterial({ color: 0x45c3ff }),
+    edge:   new THREE.LineBasicMaterial({ color: 0x7fe3ff, transparent: true, opacity: 0.55 })
+  };
+
+  const W = 4.6, D = 3.4, T = 0.14;
+
+  function box(w, h, d, mat, x, y, z, parent) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x || 0, y || 0, z || 0);
+    if (parent) parent.add(m);
+    return m;
+  }
+  function cyl(r, h, mat, x, y, z, parent, seg) {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg || 24), mat);
+    m.position.set(x || 0, y || 0, z || 0);
+    if (parent) parent.add(m);
+    return m;
+  }
+
+  function makeLayer(mat) {
+    const g = new THREE.Group();
+    const pcb = box(W, T, D, mat, 0, 0, 0, g);
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(pcb.geometry), M.edge);
+    g.add(edges);
+    // mounting holes
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (c) {
+      const t = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.028, 8, 20), M.gold);
+      t.rotation.x = Math.PI / 2;
+      t.position.set(c[0] * (W / 2 - 0.2), T / 2 + 0.005, c[1] * (D / 2 - 0.2));
+      g.add(t);
+    });
+    g.userData.top = T / 2;
+    return g;
+  }
+
+  function cap(parent, x, z, top) {
+    const r = 0.07 + rand() * 0.04, h = 0.12 + rand() * 0.1;
+    cyl(r, h, rand() < 0.5 ? M.cap1 : M.cap2, x, top + h / 2, z, parent, 18);
+    cyl(r * 0.8, 0.01, M.dark, x, top + h + 0.003, z, parent, 18);
+  }
+  function chip(parent, x, z, top) {
+    const w = 0.15 + rand() * 0.22, d = 0.12 + rand() * 0.2, h = 0.05 + rand() * 0.05;
+    box(w, h, d, M.dark, x, top + h / 2, z, parent);
+    box(w * 0.9, 0.004, 0.02, M.steel, x, top + h + 0.003, z - d * 0.2, parent);
+  }
+  function traces(parent, n, excl, top) {
+    for (let i = 0; i < n; i++) {
+      const horiz = rand() < 0.5;
+      const len = 0.3 + rand() * 0.9;
+      const x = (rand() - 0.5) * (W - 0.8), z = (rand() - 0.5) * (D - 0.8);
+      if (excl.some(function (e) { return Math.abs(x - e.x) < e.w / 2 + len / 2 && Math.abs(z - e.z) < e.d / 2 + len / 2; })) continue;
+      box(horiz ? len : 0.018, 0.006, horiz ? 0.018 : len, M.gold, x, top + 0.004, z, parent);
+    }
+  }
+  function scatter(parent, count, excl, top) {
+    let placed = 0, tries = 0;
+    while (placed < count && tries < 800) {
+      tries++;
+      const x = (rand() - 0.5) * (W - 0.7), z = (rand() - 0.5) * (D - 0.7);
+      if (excl.some(function (e) { return Math.abs(x - e.x) < e.w / 2 + 0.16 && Math.abs(z - e.z) < e.d / 2 + 0.16; })) continue;
+      if (rand() < 0.5) cap(parent, x, z, top); else chip(parent, x, z, top);
+      placed++;
+    }
+  }
+  function pinRow(parent, cx, cz, size, top, n) {
+    const step = size / n;
+    for (let i = 0; i < n; i++) {
+      const o = -size / 2 + step * (i + 0.5);
+      box(0.035, 0.03, 0.07, M.gold, cx + o, top + 0.015, cz - size / 2 - 0.035, parent);
+      box(0.035, 0.03, 0.07, M.gold, cx + o, top + 0.015, cz + size / 2 + 0.035, parent);
+      box(0.07, 0.03, 0.035, M.gold, cx - size / 2 - 0.035, top + 0.015, cz + o, parent);
+      box(0.07, 0.03, 0.035, M.gold, cx + size / 2 + 0.035, top + 0.015, cz + o, parent);
+    }
+  }
+
+  // ---------- Build the stack ----------
+  const root = new THREE.Group();
+  scene.add(root);
+  const layers = [];
+  const ys = [-1.4, -0.47, 0.46, 1.5];
+
+  // ===== Layer 0 (bottom): I/O, RAM slots, blue heatsink =====
+  (function () {
+    const L = makeLayer(M.pcb2), top = L.userData.top;
+    const excl = [];
+    // I/O ports along the front edge
+    const pz = D / 2 - 0.3;
+    // audio block
+    box(0.5, 0.42, 0.55, M.silver, -2.0, top + 0.21, pz, L);
+    [[-0.12, 0.1, 0x2b6fe0], [0.12, 0.1, 0x31c46b], [-0.12, -0.1, 0xf0a020], [0.12, -0.1, 0xe08a2a]].forEach(function (j) {
+      const c = cyl(0.06, 0.04, new THREE.MeshStandardMaterial({ color: j[2], roughness: 0.4 }), -2.0 + j[0], top + 0.21 + j[1], pz + 0.28, L, 16);
+      c.rotation.x = Math.PI / 2;
+    });
+    excl.push({ x: -2.0, z: pz, w: 0.6, d: 0.7 });
+    // USB / LAN stacks
+    const tongue = [0x2b6fe0, 0xf4f4f4, 0x2b6fe0, 0xf0c020];
+    for (let i = 0; i < 4; i++) {
+      const x = -1.35 + i * 0.5;
+      box(0.45, 0.46, 0.6, M.silver, x, top + 0.23, pz - 0.02, L);
+      for (let r = 0; r < 2; r++) {
+        box(0.32, 0.12, 0.02, M.black, x, top + 0.13 + r * 0.22, pz + 0.285, L);
+        box(0.26, 0.04, 0.012, new THREE.MeshStandardMaterial({ color: tongue[(i + r) % 4], roughness: 0.5 }), x, top + 0.13 + r * 0.22, pz + 0.295, L);
+      }
+      excl.push({ x: x, z: pz, w: 0.5, d: 0.7 });
+    }
+    // coax port
+    box(0.35, 0.4, 0.5, M.steel, 0.7, top + 0.2, pz, L);
+    const co = cyl(0.07, 0.1, M.gold, 0.7, top + 0.2, pz + 0.28, L, 16); co.rotation.x = Math.PI / 2;
+    excl.push({ x: 0.7, z: pz, w: 0.45, d: 0.6 });
+
+    // blue heatsink fins
+    for (let i = 0; i < 9; i++) box(0.09, 0.4, 0.9, M.blue, -1.7 + i * 0.13, top + 0.2, -0.45, L);
+    excl.push({ x: -1.15, z: -0.45, w: 1.3, d: 1.0 });
+    // VRM block
+    box(1.6, 0.22, 0.45, M.black, -0.3, top + 0.11, 0.35, L);
+    excl.push({ x: -0.3, z: 0.35, w: 1.7, d: 0.55 });
+
+    // RAM slots
+    for (let i = 0; i < 3; i++) {
+      const z = -1.05 + i * 0.4;
+      box(2.4, 0.2, 0.2, M.dark, 1.0, top + 0.1, z, L);
+      box(2.3, 0.025, 0.07, M.silver, 1.0, top + 0.21, z, L);
+      box(0.06, 0.12, 0.26, M.gray, 2.22, top + 0.1, z, L);
+    }
+    excl.push({ x: 1.0, z: -0.45, w: 2.6, d: 1.4 });
+
+    // glowing front edge
+    box(W * 0.96, 0.025, 0.025, M.glow, 0, T / 2 + 0.005, D / 2 + 0.005, L);
+    box(0.025, 0.025, D * 0.96, M.glow, -W / 2 - 0.005, T / 2 + 0.005, 0, L);
+
+    traces(L, 40, excl, top);
+    scatter(L, 22, excl, top);
+    L.position.y = ys[0]; root.add(L); layers.push(L);
+  })();
+
+  // ===== Layer 1: CPU socket =====
+  (function () {
+    const L = makeLayer(M.pcb), top = L.userData.top;
+    const excl = [{ x: 0.2, z: 0, w: 1.9, d: 1.9 }];
+    // socket ring
+    const s = new THREE.Shape();
+    s.moveTo(-0.9, -0.9); s.lineTo(0.9, -0.9); s.lineTo(0.9, 0.9); s.lineTo(-0.9, 0.9); s.lineTo(-0.9, -0.9);
+    const hole = new THREE.Path();
+    hole.moveTo(-0.62, -0.62); hole.lineTo(-0.62, 0.62); hole.lineTo(0.62, 0.62); hole.lineTo(0.62, -0.62); hole.lineTo(-0.62, -0.62);
+    s.holes.push(hole);
+    const sock = new THREE.Mesh(new THREE.ExtrudeGeometry(s, { depth: 0.1, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.02, bevelSegments: 2 }), M.silver);
+    sock.rotation.x = -Math.PI / 2; sock.position.set(0.2, top, 0); L.add(sock);
+    box(1.24, 0.03, 1.24, M.dark, 0.2, top + 0.02, 0, L);
+    // load lever
+    const lev = cyl(0.03, 1.5, M.steel, 1.25, top + 0.12, 0, L, 10); lev.rotation.x = Math.PI / 2;
+    // headers
+    for (let i = 0; i < 3; i++) box(0.22, 0.16, 0.22, M.black, -1.9, top + 0.08, -1.0 + i * 0.28, L);
+    excl.push({ x: -1.9, z: -0.7, w: 0.3, d: 0.9 }, { x: 1.25, z: 0, w: 0.3, d: 1.6 });
+    traces(L, 45, excl, top);
+    scatter(L, 26, excl, top);
+    L.position.y = ys[1]; root.add(L); layers.push(L);
+  })();
+
+  // ===== Layer 2: CPU + chips =====
+  (function () {
+    const L = makeLayer(M.pcb2), top = L.userData.top;
+    const excl = [{ x: -0.2, z: 0.1, w: 1.9, d: 1.9 }, { x: 1.55, z: -0.7, w: 0.9, d: 0.7 }];
+    // CPU package
+    box(1.5, 0.08, 1.5, M.pcb, -0.2, top + 0.04, 0.1, L);
+    box(1.4, 0.16, 1.4, M.black, -0.2, top + 0.16, 0.1, L);
+    box(1.0, 0.012, 1.0, M.dark, -0.2, top + 0.248, 0.1, L);
+    pinRow(L, -0.2, 0.1, 1.5, top, 20);
+    // secondary chip
+    box(0.8, 0.1, 0.55, M.dark, 1.55, top + 0.05, -0.7, L);
+    box(0.7, 0.01, 0.45, M.steel, 1.55, top + 0.105, -0.7, L);
+    // gold pin header row
+    for (let i = 0; i < 12; i++) box(0.04, 0.12, 0.04, M.gold, 0.6 + i * 0.1, top + 0.06, -1.45, L);
+    excl.push({ x: 1.2, z: -1.45, w: 1.4, d: 0.2 });
+    // power connectors
+    for (let i = 0; i < 4; i++) box(0.2, 0.16, 0.28, M.black, -1.9, top + 0.08, 0.7 + i * 0.3, L);
+    excl.push({ x: -1.9, z: 1.05, w: 0.3, d: 1.3 });
+    traces(L, 45, excl, top);
+    scatter(L, 26, excl, top);
+    L.position.y = ys[2]; root.add(L); layers.push(L);
+  })();
+
+  // ===== Layer 3 (top): heatsink + fan =====
+  let fanSpin;
+  (function () {
+    const L = makeLayer(M.pcb), top = L.userData.top;
+    const excl = [{ x: 0.1, z: 0, w: 2.4, d: 2.4 }];
+    // side port blocks
+    for (let i = 0; i < 4; i++) box(0.42, 0.34, 0.55, M.gray, -1.85 + i * 0.2, top + 0.17 + i * 0.12, -1.1 + i * 0.18, L);
+    box(0.4, 0.5, 0.7, M.steel, -2.05, top + 0.25, 0.4, L);
+    excl.push({ x: -1.7, z: -0.8, w: 1.0, d: 1.0 }, { x: -2.05, z: 0.4, w: 0.5, d: 0.8 });
+    // pin headers right
+    for (let i = 0; i < 4; i++) box(0.16, 0.2, 0.2, M.black, 1.85, top + 0.1, -1.0 + i * 0.26, L);
+    excl.push({ x: 1.85, z: -0.6, w: 0.3, d: 1.1 });
+
+    // heatsink
+    const hs = new THREE.Group(); hs.position.set(0.1, top, 0); L.add(hs);
+    box(2.1, 0.08, 2.1, M.steel, 0, 0.04, 0, hs);
+    for (let i = 0; i < 16; i++) box(0.045, 0.42, 2.05, M.silver, -0.98 + i * 0.13, 0.29, 0, hs);
+    const pipe = cyl(0.045, 2.4, M.copper, 0, 0.24, 0.3, hs, 14); pipe.rotation.z = Math.PI / 2;
+    const pipe2 = cyl(0.045, 2.4, M.copper, 0, 0.36, -0.3, hs, 14); pipe2.rotation.z = Math.PI / 2;
+
+    // fan frame (square with round hole)
+    const fs = new THREE.Shape();
+    fs.moveTo(-1.1, -1.1); fs.lineTo(1.1, -1.1); fs.lineTo(1.1, 1.1); fs.lineTo(-1.1, 1.1); fs.lineTo(-1.1, -1.1);
+    const fh = new THREE.Path(); fh.absarc(0, 0, 0.98, 0, Math.PI * 2, true); fs.holes.push(fh);
+    const frame = new THREE.Mesh(new THREE.ExtrudeGeometry(fs, { depth: 0.12, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.015, bevelSegments: 2, curveSegments: 48 }), M.silver);
+    frame.rotation.x = -Math.PI / 2; frame.position.set(0, 0.5, 0); hs.add(frame);
+    // corner screws
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (c) {
+      cyl(0.07, 0.05, M.steel, c[0] * 0.98, 0.66, c[1] * 0.98, hs, 6);
+      cyl(0.03, 0.015, M.dark, c[0] * 0.98, 0.69, c[1] * 0.98, hs, 6);
+    });
+
+    // fan rotor
+    const fanRoot = new THREE.Group(); fanRoot.rotation.x = -Math.PI / 2; fanRoot.position.set(0, 0.54, 0); hs.add(fanRoot);
+    fanSpin = new THREE.Group(); fanRoot.add(fanSpin);
+    const bs = new THREE.Shape();
+    bs.moveTo(0.14, -0.08);
+    bs.bezierCurveTo(0.45, -0.32, 0.85, -0.25, 0.93, 0.1);
+    bs.bezierCurveTo(0.75, 0.42, 0.38, 0.38, 0.14, 0.14);
+    bs.lineTo(0.14, -0.08);
+    const bGeo = new THREE.ExtrudeGeometry(bs, { depth: 0.02, bevelEnabled: false, curveSegments: 16 });
+    const N = 9;
+    for (let i = 0; i < N; i++) {
+      const wrap = new THREE.Group(); wrap.rotation.z = (i / N) * Math.PI * 2;
+      const b = new THREE.Mesh(bGeo, M.blade); b.rotation.x = 0.45; wrap.add(b); fanSpin.add(wrap);
+    }
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.1, 40), M.silver); hub.rotation.x = Math.PI / 2; hub.position.z = 0.03; fanSpin.add(hub);
+    const hubCap = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.02, 40), M.steel); hubCap.rotation.x = Math.PI / 2; hubCap.position.z = 0.09; fanSpin.add(hubCap);
+
+    traces(L, 45, excl, top);
+    scatter(L, 20, excl, top);
+    L.position.y = ys[3]; root.add(L); layers.push(L);
+  })();
+
+  // vertical glow connector lines at the corners
+  [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (c) {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 3.0, 6),
+      new THREE.MeshBasicMaterial({ color: 0x7fe3ff, transparent: true, opacity: 0.22 }));
+    m.position.set(c[0] * (W / 2 - 0.2), 0.05, c[1] * (D / 2 - 0.2));
+    root.add(m);
+  });
+
+  // ---------- Camera / sizing ----------
+  function resize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    renderer.setSize(w, h, false);
+    renderer.domElement.style.width = w + 'px';
+    renderer.domElement.style.height = h + 'px';
+    camera.aspect = w / h;
+    const dist = camera.aspect < 0.9 ? 19 / camera.aspect * 0.8 : 17.5;
+    camera.position.set(0, dist * 0.46, dist * 0.9);
+    camera.lookAt(0, 0.05, 0);
+    camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // ---------- Drag to rotate ----------
+  let dragging = false, lastX = 0, lastY = 0, tilt = 0;
+  const el = renderer.domElement;
+  el.addEventListener('pointerdown', function (e) { dragging = true; lastX = e.clientX; lastY = e.clientY; el.setPointerCapture(e.pointerId); });
+  el.addEventListener('pointermove', function (e) {
+    if (!dragging) return;
+    root.rotation.y += (e.clientX - lastX) * 0.01;
+    tilt = Math.max(-0.5, Math.min(0.5, tilt + (e.clientY - lastY) * 0.004));
+    lastX = e.clientX; lastY = e.clientY;
+  });
+  el.addEventListener('pointerup', function () { dragging = false; });
+  el.addEventListener('pointercancel', function () { dragging = false; });
+
+  // ---------- Animate ----------
+  const clock = new THREE.Clock();
+  function tick() {
+    const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+    if (!dragging) root.rotation.y += ROTATE_SPEED * dt;
+    root.rotation.x += (tilt - root.rotation.x) * 0.1;
+    if (!dragging) tilt *= 0.97;
+    fanSpin.rotation.z -= FAN_SPEED * dt;
+    layers.forEach(function (L, i) { L.position.y = ys[i] + Math.sin(t * 1.3 + i * 1.1) * FLOAT_AMOUNT; });
+    renderer.render(scene, camera);
+    requestAnimationFrame(tick);
+  }
+  tick();
+})();
+</script>
+</body>
+</html>
