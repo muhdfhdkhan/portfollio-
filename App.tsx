@@ -19,6 +19,8 @@ import { StatusBar } from 'expo-status-bar';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { certifications, education, experience, profile, projects, socialProfiles, stack } from './content';
 import HardwareStack from './HardwareStack';
+import HeroIllustration from './HeroIllustration';
+import MobileDock from './MobileDock';
 import ProjectGallery from './ProjectGallery';
 import CertificateGallery from './CertificateGallery';
 import Timeline from './Timeline';
@@ -34,6 +36,13 @@ const sections: { id: SectionId; label: string }[] = [
   { id: 'stack', label: 'Stack' },
   { id: 'contact', label: 'Contact' },
   { id: 'certs', label: 'Certification' },
+];
+const dockItems: { id: SectionId; label: string; icon: string }[] = [
+  { id: 'about', label: 'About', icon: 'user' },
+  { id: 'projects', label: 'Projects', icon: 'layer-group' },
+  { id: 'stack', label: 'Stack', icon: 'code' },
+  { id: 'contact', label: 'Contact', icon: 'paper-plane' },
+  { id: 'certs', label: 'Certs', icon: 'certificate' },
 ];
 
 const palettes = {
@@ -74,6 +83,7 @@ export default function App() {
     return Appearance.getColorScheme() === 'light' ? 'light' : 'dark';
   });
   const [menuOpen, setMenuOpen] = useState(false);
+  const [activeSection, setActiveSection] = useState<SectionId | null>(null);
   const [cvOpen, setCvOpen] = useState(() => Platform.OS === 'web' && window.location.hash === '#cv');
   const [copied, setCopied] = useState(false);
   const [clock, setClock] = useState('--:--');
@@ -180,7 +190,7 @@ export default function App() {
     const reveal = () => {
       const portraits = document.querySelectorAll<HTMLElement>('#hero-portrait');
       const lines = document.querySelectorAll<HTMLElement>('#hero-name-first, #hero-name-last');
-      const extra = document.querySelectorAll<HTMLElement>('#hero-eyebrow, #hero-statement, #hero-actions');
+      const extra = document.querySelectorAll<HTMLElement>('#hero-eyebrow, #hero-statement, #hero-actions, #hero-illustration');
       if (portraits.length === 0 && lines.length === 0) return;
       import('animejs/animation').then(({ animate }) => {
         if (cancelled) return;
@@ -253,6 +263,36 @@ export default function App() {
     return () => observer.disconnect();
   }, [webScrollElement]);
 
+  // Track which section owns the reading position so the desktop links and
+  // the mobile crystal dock can highlight the current chapter.
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const scroller = webScrollElement ?? getWebScroller();
+    if (!scroller) return;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const probe = scroller.getBoundingClientRect().top + scroller.clientHeight * 0.42;
+      let current: SectionId | null = null;
+      sections.forEach((section) => {
+        const element = document.getElementById(section.id);
+        if (element && element.getBoundingClientRect().top <= probe) current = section.id;
+      });
+      setActiveSection(current);
+    };
+    const schedule = () => {
+      if (!frame) frame = window.requestAnimationFrame(update);
+    };
+    update();
+    scroller.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    return () => {
+      scroller.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, [webScrollElement]);
+
   const toggleTheme = () => {
     const next: Theme = theme === 'dark' ? 'light' : 'dark';
     setTheme(next);
@@ -263,13 +303,14 @@ export default function App() {
 
   const goTo = (id: SectionId) => {
     setMenuOpen(false);
+    setActiveSection(id);
     if (Platform.OS === 'web') {
       const target = document.getElementById(id);
       const scroller = getWebScroller();
       if (target && scroller) {
         const headerHeight = document.getElementById('site-header')?.getBoundingClientRect().height ?? 88;
         const top = scroller.scrollTop + target.getBoundingClientRect().top - scroller.getBoundingClientRect().top - headerHeight;
-        scroller.scrollTo({ top: Math.max(0, top), behavior: reduceMotion ? 'auto' : 'smooth' });
+        scrollWebScroller(scroller, top, !reduceMotion);
       }
     } else {
       scrollRef.current?.scrollTo({
@@ -280,7 +321,8 @@ export default function App() {
   };
 
   const scrollToTop = () => {
-    if (Platform.OS === 'web') getWebScroller()?.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+    setActiveSection(null);
+    if (Platform.OS === 'web') scrollWebScroller(getWebScroller(), 0, !reduceMotion);
     else scrollRef.current?.scrollTo({ y: 0, animated: !reduceMotion });
   };
 
@@ -345,11 +387,21 @@ export default function App() {
 
   const renderNavLinks = (mobile = false) => (
     <View style={mobile ? styles.mobileLinks : styles.navLinks}>
-      {sections.map((section) => (
-        <Pressable key={section.id} onPress={() => goTo(section.id)} accessibilityRole="link" style={styles.navLink}>
-          <Text style={styles.navLinkText}>{section.label}</Text>
-        </Pressable>
-      ))}
+      {sections.map((section) => {
+        const isActive = activeSection === section.id;
+        return (
+          <Pressable
+            key={section.id}
+            onPress={() => goTo(section.id)}
+            accessibilityRole="link"
+            accessibilityState={{ selected: isActive }}
+            {...(Platform.OS === 'web' ? { 'aria-current': isActive ? 'location' : undefined, 'aria-selected': isActive } : {})}
+            style={styles.navLink}
+          >
+            <Text style={[styles.navLinkText, isActive && styles.navLinkTextActive]}>{section.label}</Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 
@@ -380,13 +432,13 @@ export default function App() {
               <Pressable onPress={toggleTheme} accessibilityRole="button" accessibilityLabel={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} style={styles.iconButton}>
                 <Text style={styles.iconButtonText}>{theme === 'dark' ? '☼' : '◐'}</Text>
               </Pressable>
-              {!wide && <Pressable onPress={() => setMenuOpen((value) => !value)} accessibilityRole="button" accessibilityLabel={menuOpen ? 'Close menu' : 'Open menu'} accessibilityState={{ expanded: menuOpen }} style={styles.iconButton}>
+              {!wide && Platform.OS !== 'web' && <Pressable onPress={() => setMenuOpen((value) => !value)} accessibilityRole="button" accessibilityLabel={menuOpen ? 'Close menu' : 'Open menu'} accessibilityState={{ expanded: menuOpen }} style={styles.iconButton}>
                 <Text style={styles.menuGlyph}>{menuOpen ? '×' : '☰'}</Text>
               </Pressable>}
               <Pressable onPress={openCv} style={styles.cvNavButton} accessibilityRole="button" accessibilityLabel="Open CV"><Text style={styles.cvNavText}>CV</Text></Pressable>
             </View>
           </View>
-          {!wide && menuOpen && <View style={styles.mobileMenu}>{renderNavLinks(true)}</View>}
+          {!wide && Platform.OS !== 'web' && menuOpen && <View style={styles.mobileMenu}>{renderNavLinks(true)}</View>}
         </View>
 
         <View nativeID="site-content" style={[styles.content, railDocked && styles.contentWithRail]}>
@@ -419,11 +471,14 @@ export default function App() {
                 <Pressable onPress={openCv} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>CV</Text></Pressable>
               </View>
             </View>
-            <View style={styles.heroVisual}>
-              <View style={styles.visualKicker}><Text style={styles.kickerText}>ONE PAIR OF HANDS</Text><Text style={styles.kickerRule} /></View>
-              <Animated.View nativeID="hero-layer-stage" style={[styles.layerStage, heroLayerScrollStyle]}>
-                <HardwareStack reduceMotion={reduceMotion} focus={hardwareFocus} theme={theme} />
-              </Animated.View>
+            <View nativeID="hero-visual" style={styles.heroVisual}>
+              <HeroIllustration theme={theme} onOpen={() => goTo('projects')} />
+              <View nativeID="hero-stack" style={styles.heroStack}>
+                <View style={styles.visualKicker}><Text style={styles.kickerText}>ONE PAIR OF HANDS</Text><Text style={styles.kickerRule} /></View>
+                <Animated.View nativeID="hero-layer-stage" style={[styles.layerStage, heroLayerScrollStyle]}>
+                  <HardwareStack reduceMotion={reduceMotion} focus={hardwareFocus} theme={theme} />
+                </Animated.View>
+              </View>
             </View>
           </View>
 
@@ -570,6 +625,8 @@ export default function App() {
           </View>
         </View>
       </Animated.ScrollView>
+
+      {!wide && <MobileDock items={dockItems} active={activeSection} theme={theme} onSelect={(id) => goTo(id as SectionId)} />}
 
       <Animated.View nativeID="global-layer-rail" style={[styles.globalLayerRail, railScrollStyle]} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         {[0, 1, 2, 3].map((index) => <View key={index} nativeID={`rail-board-${index}`} style={[styles.railPlate, hardwareFocus === index && styles.railPlateActive, { transform: [{ translateY: -index * 10 }, { translateX: index * 7 }, { rotateZ: '-26deg' }], zIndex: index + 1 }]} />)}
@@ -738,7 +795,7 @@ function makeStyles(c: typeof palettes.dark, width: number, wide: boolean, table
   const hero = getHeroLayout(width, viewportHeight);
   return StyleSheet.create({
     root: { flex: 1, minHeight: Platform.OS === 'web' ? '100vh' as never : undefined, backgroundColor: c.bg },
-    scrollContent: { flexGrow: 1 },
+    scrollContent: { flexGrow: 1, paddingBottom: Platform.OS === 'web' && !wide ? 108 : 0 },
     headerShell: { zIndex: 20, borderBottomWidth: 1, borderBottomColor: c.line },
     header: { minHeight: 74, width: '100%', maxWidth: 1320, alignSelf: 'center', paddingHorizontal: gutter, flexDirection: 'row', alignItems: 'center', gap: 22 },
     brand: { flexDirection: 'row', alignItems: 'center', gap: 11, minHeight: 48 },
@@ -749,6 +806,7 @@ function makeStyles(c: typeof palettes.dark, width: number, wide: boolean, table
     navLinks: { flex: 1, flexDirection: 'row', justifyContent: 'center', gap: width < 1050 ? 13 : 25 },
     navLink: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 2 },
     navLinkText: { color: c.mute, fontSize: 12 },
+    navLinkTextActive: { color: c.ink, fontWeight: '700' },
     headerActions: { flexDirection: 'row', alignItems: 'center', gap: 9, marginLeft: 'auto' },
     iconButton: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 24, borderWidth: 1, borderColor: c.line },
     iconButtonText: { color: c.ink, fontSize: 20 },
@@ -784,7 +842,8 @@ function makeStyles(c: typeof palettes.dark, width: number, wide: boolean, table
     primaryButtonText: { color: c.bg, fontSize: 13, fontWeight: '700' },
     secondaryButton: { minHeight: 49, paddingHorizontal: 21, alignItems: 'center', justifyContent: 'center', borderRadius: 28, borderWidth: 1, borderColor: c.line },
     secondaryButtonText: { color: c.ink, fontSize: 13, fontWeight: '600' },
-    heroVisual: { position: 'relative', flex: 1, minWidth: 0, minHeight: width < 850 ? 360 : 490, justifyContent: 'center', alignItems: 'center', overflow: 'hidden' },
+    heroVisual: { position: 'relative', flex: 1, minWidth: 0, minHeight: width < 850 ? 0 : 490, justifyContent: 'center', alignItems: 'center', overflow: width < 850 ? 'visible' : 'hidden', gap: width < 850 ? 20 : 0 },
+    heroStack: { position: 'relative', width: '100%', flex: 1, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center', zIndex: 2 },
     visualKicker: { position: 'absolute', top: 3, right: 0, alignItems: 'flex-end', gap: 8, zIndex: 10 },
     kickerText: { color: c.mute, fontSize: 9, letterSpacing: 1.6 },
     kickerRule: { height: 1, width: 56, backgroundColor: c.accent },
@@ -890,4 +949,22 @@ function getWebScroller(): HTMLElement | null {
     const style = window.getComputedStyle(element);
     return style.overflowY === 'auto' || style.overflowY === 'scroll';
   }) ?? null;
+}
+
+/**
+ * react-native-web patches `scrollTo` on the ScrollView DOM node with its own
+ * React Native signature, which silently ignores the browser's `{ top, behavior }`
+ * options. Call the native Element method directly so nav links, the hero
+ * button and "back to top" really scroll the page.
+ */
+function scrollWebScroller(scroller: HTMLElement | null, top: number, smooth: boolean) {
+  if (!scroller) return;
+  const target = Math.max(0, top);
+  const behavior: ScrollBehavior = smooth ? 'smooth' : 'auto';
+  if (typeof Element !== 'undefined' && typeof Element.prototype.scrollTo === 'function') {
+    const nativeScrollTo = Element.prototype.scrollTo as unknown as (this: Element, options: ScrollToOptions) => void;
+    nativeScrollTo.call(scroller, { top: target, behavior });
+  } else {
+    scroller.scrollTop = target;
+  }
 }
