@@ -19,7 +19,7 @@ import { StatusBar } from 'expo-status-bar';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { certifications, education, experience, profile, projects, socialProfiles, stack } from './content';
 import HardwareStack from './HardwareStack';
-import HeroIllustration from './HeroIllustration';
+import HeroBackdrop from './HeroBackdrop';
 import MobileDock from './MobileDock';
 import ProjectGallery from './ProjectGallery';
 import CertificateGallery from './CertificateGallery';
@@ -190,7 +190,7 @@ export default function App() {
     const reveal = () => {
       const portraits = document.querySelectorAll<HTMLElement>('#hero-portrait');
       const lines = document.querySelectorAll<HTMLElement>('#hero-name-first, #hero-name-last');
-      const extra = document.querySelectorAll<HTMLElement>('#hero-eyebrow, #hero-statement, #hero-actions, #hero-illustration');
+      const extra = document.querySelectorAll<HTMLElement>('#hero-eyebrow, #hero-statement, #hero-actions');
       if (portraits.length === 0 && lines.length === 0) return;
       import('animejs/animation').then(({ animate }) => {
         if (cancelled) return;
@@ -300,6 +300,15 @@ export default function App() {
       try { window.localStorage.setItem('fk-theme', next); } catch { /* Ignore unavailable storage. */ }
     }
   };
+
+  // Keep document-level theme hooks (CSS variables, browser chrome colour) in
+  // sync when the visitor toggles the theme after the inline boot script ran.
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    document.documentElement.dataset.theme = theme;
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (meta) meta.content = theme === 'dark' ? '#0c0d0c' : '#f1ece1';
+  }, [theme]);
 
   const goTo = (id: SectionId) => {
     setMenuOpen(false);
@@ -442,7 +451,8 @@ export default function App() {
         </View>
 
         <View nativeID="site-content" style={[styles.content, railDocked && styles.contentWithRail]}>
-          <View style={[styles.hero, heroSplit && styles.heroWide]}>
+          <View nativeID="hero" style={[styles.hero, heroSplit && styles.heroWide]}>
+            <HeroBackdrop />
             <View style={styles.heroCopy}>
               <Text nativeID="hero-eyebrow" style={styles.eyebrow}>FULL STACK DEVELOPER · PAKISTAN</Text>
               <View nativeID="hero-identity" style={styles.heroIdentity}>
@@ -472,7 +482,6 @@ export default function App() {
               </View>
             </View>
             <View nativeID="hero-visual" style={styles.heroVisual}>
-              <HeroIllustration theme={theme} onOpen={() => goTo('projects')} />
               <View nativeID="hero-stack" style={styles.heroStack}>
                 <View style={styles.visualKicker}><Text style={styles.kickerText}>ONE PAIR OF HANDS</Text><Text style={styles.kickerRule} /></View>
                 <Animated.View nativeID="hero-layer-stage" style={[styles.layerStage, heroLayerScrollStyle]}>
@@ -778,7 +787,9 @@ function getHeroLayout(width: number, viewportHeight: number) {
     : width < 360 ? 104 : width < 400 ? 124 : width < 480 ? 144 : width < 700 ? 168 : 204;
   const portraitHeight = Math.round(portrait * 760 / 640);
   const gap = width < 400 ? 12 : split ? 20 : 16;
-  const nameSize = Math.max(42, Math.min(120, Math.floor((copyWidth - (portrait + 10) - gap - 8) / 3.46)));
+  // Anton is condensed: FAHAD is ~2.35em wide, so reserve ~2.62em per glyph
+  // plus a small breathing gap and let the name run larger than a grotesque.
+  const nameSize = Math.max(42, Math.min(128, Math.floor((copyWidth - (portrait + 10) - gap - 6) / 2.62)));
 
   const heroHeight = split ? Math.max(600, Math.min(900, viewportHeight - header)) : 0;
   const heroInnerHeight = split ? heroHeight - 84 : 0; // minus 32 top + 52 bottom padding
@@ -831,7 +842,14 @@ function makeStyles(c: typeof palettes.dark, width: number, wide: boolean, table
     heroIdentityCopy: { flex: 1, minWidth: 0 },
     heroNameMask: { overflow: 'hidden' },
     heroNameLine: { alignSelf: 'flex-start' },
-    heroTitle: { color: c.ink, fontSize: hero.nameSize, lineHeight: Math.round(hero.nameSize * 1.04), fontWeight: '800', letterSpacing: Math.round(-hero.nameSize * 0.032) },
+    heroTitle: {
+      color: c.ink,
+      fontSize: hero.nameSize,
+      lineHeight: Math.round(hero.nameSize * 1.03),
+      ...(Platform.OS === 'web'
+        ? { fontFamily: 'Anton, Impact, "Haettenschweiler", "Arial Narrow Bold", sans-serif', fontWeight: '400' as const, letterSpacing: Math.round(hero.nameSize * 0.006) }
+        : { fontWeight: '800' as const, letterSpacing: Math.round(-hero.nameSize * 0.032) }),
+    },
     heroTitleAccent: { color: c.accent },
     accentText: { color: c.accent },
     roleInline: { color: c.mute, fontSize: 9, lineHeight: 16, letterSpacing: 1, fontWeight: '600' },
@@ -842,7 +860,7 @@ function makeStyles(c: typeof palettes.dark, width: number, wide: boolean, table
     primaryButtonText: { color: c.bg, fontSize: 13, fontWeight: '700' },
     secondaryButton: { minHeight: 49, paddingHorizontal: 21, alignItems: 'center', justifyContent: 'center', borderRadius: 28, borderWidth: 1, borderColor: c.line },
     secondaryButtonText: { color: c.ink, fontSize: 13, fontWeight: '600' },
-    heroVisual: { position: 'relative', flex: 1, minWidth: 0, minHeight: width < 850 ? 0 : 490, justifyContent: 'center', alignItems: 'center', overflow: width < 850 ? 'visible' : 'hidden', gap: width < 850 ? 20 : 0 },
+    heroVisual: { position: 'relative', zIndex: 1, flex: 1, minWidth: 0, minHeight: width < 850 ? 0 : 490, justifyContent: 'center', alignItems: 'center', overflow: width < 850 ? 'visible' : 'hidden', gap: width < 850 ? 20 : 0 },
     heroStack: { position: 'relative', width: '100%', flex: 1, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center', zIndex: 2 },
     visualKicker: { position: 'absolute', top: 3, right: 0, alignItems: 'flex-end', gap: 8, zIndex: 10 },
     kickerText: { color: c.mute, fontSize: 9, letterSpacing: 1.6 },

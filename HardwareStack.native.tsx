@@ -72,7 +72,7 @@ function Drive({ reduced }: { reduced: boolean }) {
 
 const styles = StyleSheet.create({
   scene: { width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' },
-  shadow: { position: 'absolute', width: '72%', height: 32, bottom: 42, borderRadius: 100, backgroundColor: 'rgba(0,0,0,0.2)' },
+  shadow: { position: 'absolute', top: '69%', width: '56%', height: 24, borderRadius: 100, backgroundColor: 'rgba(21,19,15,0.28)', filter: 'blur(12px)' },
   board: { position: 'absolute', width: '66%', height: '40%', borderWidth: 1, backgroundColor: 'rgba(32,19,15,0.94)', shadowColor: '#2a1208', shadowOpacity: 0.26, shadowRadius: 10, shadowOffset: { width: 0, height: 8 } },
   boardFocused: { borderWidth: 2, borderColor: '#ff6a3d', shadowOpacity: 0.55, shadowRadius: 15 },
   trace: { position: 'absolute', height: 1, opacity: 0.8 },

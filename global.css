@@ -108,8 +108,7 @@ a {
 .hero-intro-pending #hero-portrait,
 .hero-intro-pending #hero-eyebrow,
 .hero-intro-pending #hero-statement,
-.hero-intro-pending #hero-actions,
-.hero-intro-pending #hero-illustration {
+.hero-intro-pending #hero-actions {
   opacity: 0;
 }
 
@@ -1788,192 +1787,190 @@ a {
   }
 }
 
-/* Hero illustration: the opening cover card of the same editorial collection.
-   It borrows the project-cover paper, contour art and stamp, tilted like a
-   print laid beside the 3D stack on desktop and leading the hero on mobile. */
-#hero-illustration {
-  position: absolute;
-  top: 22px;
-  left: 30px;
-  z-index: 3;
-  width: clamp(170px, 15.5vw, 218px);
-  aspect-ratio: 5 / 7;
-  margin: 0;
-}
-
-.hero-card__frame {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  height: 100%;
+/* Hero backdrop: an unbounded contour-line field echoing the project cover art.
+   Thin topographic lines, a glowing core and soft colour washes bleed into the
+   section instead of sitting in a card. All colours are theme variables. */
+#hero {
+  --hero-line: rgba(237, 234, 226, 0.15);
+  --hero-line-accent: rgba(255, 122, 77, 0.66);
+  --hero-core: #ff7a4d;
+  --hero-core-halo: rgba(255, 106, 61, 0.5);
+  --hero-wash: rgba(255, 106, 61, 0.17);
+  --hero-wash-soft: rgba(237, 172, 92, 0.11);
+  --hero-dot: rgba(237, 234, 226, 0.35);
+  --hero-mark: rgba(237, 234, 226, 0.38);
+  position: relative;
+  isolation: isolate;
   overflow: hidden;
-  border: 1px solid var(--film-paper-line);
-  border-radius: 22px;
-  background: var(--film-paper);
-  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.36), 0 1px 0 rgba(255, 255, 255, 0.4) inset;
-  transform: rotate(-5deg);
-  transform-origin: left top;
-  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.45s ease;
-  will-change: transform;
 }
 
-#hero-illustration[data-theme="light"] .hero-card__frame {
-  box-shadow: 0 20px 40px rgba(72, 39, 20, 0.22), 0 1px 0 rgba(255, 255, 255, 0.85) inset;
+html[data-theme="light"] #hero {
+  --hero-line: rgba(21, 19, 15, 0.14);
+  --hero-line-accent: rgba(217, 71, 34, 0.56);
+  --hero-core: #d94722;
+  --hero-core-halo: rgba(217, 71, 34, 0.3);
+  --hero-wash: rgba(217, 71, 34, 0.12);
+  --hero-wash-soft: rgba(226, 156, 62, 0.15);
+  --hero-dot: rgba(21, 19, 15, 0.25);
+  --hero-mark: rgba(21, 19, 15, 0.36);
 }
 
-@media (hover: hover) and (pointer: fine) {
-  #hero-illustration:hover .hero-card__frame {
-    box-shadow: 0 28px 54px rgba(0, 0, 0, 0.44), 0 1px 0 rgba(255, 255, 255, 0.45) inset;
-    transform: rotate(-2deg) translateY(-7px);
-  }
-
-  #hero-illustration[data-theme="light"]:hover .hero-card__frame {
-    box-shadow: 0 28px 48px rgba(72, 39, 20, 0.28), 0 1px 0 rgba(255, 255, 255, 0.9) inset;
-  }
+#hero-backdrop {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  z-index: 0;
+  width: 100vw;
+  overflow: hidden;
+  transform: translateX(-50%);
+  pointer-events: none;
+  user-select: none;
 }
 
-.hero-card__cover {
-  padding: 14px 14px 11px;
+.hero-backdrop__wash {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
 }
 
-.hero-card__cover .project-film__no {
-  padding: 5px 9px 4px;
-  font-size: 9px;
+.hero-backdrop__wash--a {
+  top: 8%;
+  right: 2%;
+  width: 60%;
+  height: 78%;
+  background: radial-gradient(closest-side, var(--hero-wash), transparent 74%);
 }
 
-.hero-card__cover .project-film__cover-tags span {
-  font-size: 8px;
+.hero-backdrop__wash--b {
+  bottom: -28%;
+  left: -8%;
+  width: 50%;
+  height: 72%;
+  background: radial-gradient(closest-side, var(--hero-wash-soft), transparent 72%);
 }
 
-.hero-card__cover .project-film__cover-tags small {
-  max-width: 104px;
-  font-size: 7px;
+.hero-backdrop__dots {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(var(--hero-dot) 0.65px, transparent 0.85px);
+  background-size: 9px 9px;
+  opacity: 0.42;
+  -webkit-mask-image: radial-gradient(ellipse 62% 70% at 68% 44%, #000 0%, rgba(0, 0, 0, 0.55) 48%, transparent 84%);
+  mask-image: radial-gradient(ellipse 62% 70% at 68% 44%, #000 0%, rgba(0, 0, 0, 0.55) 48%, transparent 84%);
 }
 
-.hero-card__cover .project-film__stamp {
-  top: 46px;
-  right: 13px;
-  width: 44px;
-  height: 44px;
-  box-shadow: 2px 2px 0 var(--film-paper-ink);
+.hero-backdrop__lines {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: block;
+  width: min(1600px, 112vw);
+  height: auto;
+  aspect-ratio: 1440 / 900;
+  overflow: visible;
+  transform: translate(-50%, -50%);
+  -webkit-mask-image: radial-gradient(ellipse 60% 72% at 64% 47%, #000 0%, rgba(0, 0, 0, 0.82) 42%, rgba(0, 0, 0, 0.3) 68%, transparent 86%);
+  mask-image: radial-gradient(ellipse 60% 72% at 64% 47%, #000 0%, rgba(0, 0, 0, 0.82) 42%, rgba(0, 0, 0, 0.3) 68%, transparent 86%);
 }
 
-.hero-card__cover .project-film__cover-copy {
-  padding-top: 36px;
+.hero-backdrop__line {
+  fill: none;
+  stroke: var(--hero-line);
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
 }
 
-.hero-card__cover .project-film__title {
-  font-size: clamp(28px, 14.2cqw, 50px);
-  text-wrap: nowrap;
+.hero-backdrop__line--accent {
+  stroke: var(--hero-line-accent);
+  stroke-width: 1.5;
 }
 
-.hero-card__cover .project-film__tags {
-  gap: 4px;
-  margin-top: 10px;
+.hero-backdrop__core-halo {
+  fill: var(--hero-core-halo);
+  filter: blur(32px);
 }
 
-.hero-card__cover .project-film__tags span {
-  padding: 4px 7px 3px;
-  font-size: 7px;
-  letter-spacing: 0.07em;
+.hero-backdrop__core-disc {
+  fill: var(--hero-core);
+  opacity: 0.74;
 }
 
-.hero-illustration .project-film__bar {
-  gap: 6px;
-  padding: 8px 8px 8px 12px;
+.hero-backdrop__marks {
+  fill: none;
+  stroke: var(--hero-mark);
+  stroke-width: 1.1;
+  vector-effect: non-scaling-stroke;
 }
 
-.hero-illustration .project-film__bar-label {
-  gap: 5px;
-  font-size: 7px;
-  letter-spacing: 0.08em;
+.hero-backdrop__marks path {
+  vector-effect: non-scaling-stroke;
 }
 
-.hero-illustration .project-film__bar-label i {
-  width: 5px;
-  height: 5px;
-}
-
-.hero-illustration .project-film__open {
-  gap: 5px;
-  padding: 9px 10px 8px 11px;
-  font-size: 8px;
-  letter-spacing: 0.08em;
+.hero-backdrop__dot {
+  fill: var(--hero-core);
+  stroke: none;
+  opacity: 0.8;
 }
 
 @media (max-width: 849px) {
-  #hero-illustration {
-    position: relative;
-    top: auto;
-    left: auto;
-    flex: none;
-    width: min(100%, 306px);
-    margin: 0 auto;
+  #hero-backdrop {
+    left: 0;
+    width: 100%;
+    transform: none;
   }
 
-  .hero-card__frame {
-    transform: rotate(-1.6deg);
-    transform-origin: center;
+  .hero-backdrop__lines {
+    top: 39%;
+    left: -78vw;
+    width: 240vw;
+    transform: translateY(-50%);
+    -webkit-mask-image: radial-gradient(ellipse 52% 60% at 64% 47%, #000 0%, rgba(0, 0, 0, 0.72) 44%, transparent 82%);
+    mask-image: radial-gradient(ellipse 52% 60% at 64% 47%, #000 0%, rgba(0, 0, 0, 0.72) 44%, transparent 82%);
   }
 
-  .hero-card__cover {
-    padding: 17px 17px 13px;
+  .hero-backdrop__core-disc {
+    opacity: 0.46;
   }
 
-  .hero-card__cover .project-film__stamp {
-    top: 52px;
-    right: 15px;
-    width: 50px;
-    height: 50px;
+  .hero-backdrop__dots {
+    opacity: 0.34;
+    -webkit-mask-image: radial-gradient(ellipse 76% 58% at 72% 36%, #000 0%, rgba(0, 0, 0, 0.5) 46%, transparent 82%);
+    mask-image: radial-gradient(ellipse 76% 58% at 72% 36%, #000 0%, rgba(0, 0, 0, 0.5) 46%, transparent 82%);
   }
 
-  .hero-card__cover .project-film__cover-tags span {
-    font-size: 9px;
+  .hero-backdrop__wash--a {
+    top: 4%;
+    right: -24%;
+    width: 110%;
+    height: 56%;
   }
 
-  .hero-card__cover .project-film__cover-tags small {
-    max-width: 132px;
-    font-size: 8px;
+  .hero-backdrop__wash--b {
+    bottom: 10%;
+    left: -30%;
+    width: 90%;
+    height: 50%;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hero-backdrop__wash--a {
+    animation: hero-wash-drift 20s ease-in-out infinite alternate;
   }
 
-  .hero-card__cover .project-film__no {
-    padding: 6px 10px 5px;
-    font-size: 10px;
+  .hero-backdrop__wash--b {
+    animation: hero-wash-drift 26s ease-in-out -8s infinite alternate-reverse;
+  }
+}
+
+@keyframes hero-wash-drift {
+  from {
+    transform: translate3d(-2.5%, -2%, 0) scale(0.96);
   }
 
-  .hero-card__cover .project-film__title {
-    font-size: clamp(32px, 14.2cqw, 52px);
-  }
-
-  .hero-card__cover .project-film__tags {
-    gap: 5px;
-    margin-top: 13px;
-  }
-
-  .hero-card__cover .project-film__tags span {
-    padding: 5px 9px 4px;
-    font-size: 8px;
-  }
-
-  .hero-illustration .project-film__bar {
-    gap: 10px;
-    padding: 10px 10px 10px 15px;
-  }
-
-  .hero-illustration .project-film__bar-label {
-    gap: 7px;
-    font-size: 8px;
-  }
-
-  .hero-illustration .project-film__bar-label i {
-    width: 6px;
-    height: 6px;
-  }
-
-  .hero-illustration .project-film__open {
-    gap: 7px;
-    padding: 10px 13px 10px 15px;
-    font-size: 9px;
+  to {
+    transform: translate3d(3.5%, 3%, 0) scale(1.07);
   }
 }
 
@@ -2168,8 +2165,7 @@ a {
   }
 
   .mobile-dock__lens,
-  .mobile-dock__item,
-  .hero-card__frame {
+  .mobile-dock__item {
     transition: none;
   }
 }
